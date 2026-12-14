@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Ward BMP</string>
+    <string name="title_activity_main">Ward BMP</string>
+    <string name="package_name">hk.ward.bmptracker</string>
+    <string name="custom_url_scheme">hk.ward.bmptracker</string>
+</resources>

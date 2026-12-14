@@ -28,6 +28,7 @@ import type {
 } from './types/bmp';
 import { applySmartMerge } from './utils/backupMerge';
 import { getLocalDateStr, getPatientStats, uid } from './utils/helpers';
+import { exportJsonBackupFile, initNativeShell } from './utils/nativeBridge';
 
 type ActiveModal =
   | { type: 'none' }
@@ -84,6 +85,7 @@ export default function App() {
 
   // Load initial state from IndexedDB (with automatic legacy localStorage migration)
   useEffect(() => {
+    void initNativeShell();
     let active = true;
     loadAppState().then(({ state, diagnostics }) => {
       if (!active) return;
@@ -324,14 +326,17 @@ export default function App() {
 
   const handleExportBackup = () => {
     const dataStr = JSON.stringify(appState, null, 2);
-    const blob = new Blob([dataStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ward_bmp_backup_${getLocalDateStr(0)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('已下載本機備份檔案 (.json)', 'success');
+    const filename = `ward_bmp_backup_${getLocalDateStr(0)}.json`;
+    void exportJsonBackupFile(dataStr, filename)
+      .then((outcome) => {
+        showToast(
+          outcome === 'shared' ? '已開啟系統分享以儲存備份檔 (.json)' : '已下載本機備份檔案 (.json)',
+          'success'
+        );
+      })
+      .catch(() => {
+        showToast('匯出備份檔案時發生錯誤', 'error');
+      });
   };
 
   const handleImportOverwrite = (parsed: AppState) => {

@@ -1,0 +1,92 @@
+name: Build Native Apps (Android APK & iOS Xcode Project)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: native-apps
+  cancel-in-progress: true
+
+jobs:
+  build-android-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build installable Android APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare APK artifact
+        run: |
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/Ward-BMP-Android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ward-BMP-Android-APK
+          path: release-assets/Ward-BMP-Android.apk
+
+      - name: Package synced iOS Xcode project zip
+        run: |
+          npx cap sync ios
+          zip -r release-assets/Ward-BMP-iOS-Xcode-Project.zip ios capacitor.config.ts package.json
+
+      - name: Upload iOS Xcode project artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ward-BMP-iOS-Xcode-Project
+          path: release-assets/Ward-BMP-iOS-Xcode-Project.zip
+
+      - name: Publish latest GitHub Release with direct APK download
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="latest-native"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              release-assets/Ward-BMP-Android.apk \
+              release-assets/Ward-BMP-iOS-Xcode-Project.zip \
+              --clobber
+          else
+            gh release create "$TAG" \
+              release-assets/Ward-BMP-Android.apk \
+              release-assets/Ward-BMP-iOS-Xcode-Project.zip \
+              --title "Ward BMP Native App (Android APK & iOS Xcode Project)" \
+              --notes "直接下載 \`Ward-BMP-Android.apk\` 安裝至 Android 手機／病房平板（100% 離線運作，免 Google Play）。iPhone / iPad 請下載 \`Ward-BMP-iOS-Xcode-Project.zip\` 並用 Mac Xcode 打包上傳至 TestFlight。"
+          fi

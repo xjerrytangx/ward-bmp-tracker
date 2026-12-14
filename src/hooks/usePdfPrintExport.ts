@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isNativeApp } from '../utils/nativeBridge';
 import {
   generateA4PdfFromElement,
   isIosStandalonePwa,
@@ -11,7 +12,7 @@ export function usePdfPrintExport() {
   const [readyPdf, setReadyPdf] = useState<GeneratedPdf | null>(null);
   const [statusHint, setStatusHint] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const iosStandalone = isIosStandalonePwa();
+  const iosStandalone = isNativeApp() || isIosStandalonePwa();
 
   const clearReadyPdf = useCallback(() => {
     setReadyPdf((prev) => {

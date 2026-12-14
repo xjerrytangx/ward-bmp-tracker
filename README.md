@@ -26,6 +26,19 @@ npm run preview  # 預覽離線建置結果
 2. 於 GitHub Repository 進入 **Settings → Pages → Build and deployment**，將 Source 改為 **GitHub Actions**。
 3. 推送後即自動執行測試、建置並發佈至 `https://<username>.github.io/<repo>/`。
 
-## 平板離線安裝（iPad / Android）
+## 原生 App（Android `.apk` 與 iOS Xcode 專案）
+本專案已整合 **Capacitor** 雙平台原生外殼及原生分享／列印橋接（`@capacitor/filesystem`、`@capacitor/share`、`@capacitor/status-bar`）：
+- **Android 平板／手機（免 Google Play 直接安裝）**：
+  - 每次推送至 `main`，GitHub Actions 會自動編譯最新的 **`Ward-BMP-Android.apk`** 並發佈至 GitHub **Releases** 頁面（`latest-native`），直接下載 `.apk` 安裝即可 100% 離線使用。
+- **iPhone / iPad（Xcode / TestFlight）**：
+  - 下載 Releases 內已同步網頁資產的 `Ward-BMP-iOS-Xcode-Project.zip`，或於 Mac 執行：
+    ```bash
+    npm install
+    npm run ios:sync
+    npx cap open ios
+    ```
+  - 於 Xcode 選擇你的 Apple Developer Team，即可直接安裝至測試裝置或 Archive 上傳至 **TestFlight** 供病房 iPad 安裝。
+
+## 平板離線安裝（iPad / Android PWA）
 - **iPad / iPhone (Safari)**：連網打開一次 GitHub Pages 網址 → 點擊工具列「分享」→「加入主畫面 (Add to Home Screen)」→ 從主畫面開啟即可 100% 離線使用。
 - **Android / Chrome / Edge**：打開網址後點擊頂欄「安裝離線 App」按鈕即可。

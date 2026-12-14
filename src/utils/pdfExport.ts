@@ -1,3 +1,7 @@
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+
 export function isIosDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent;
@@ -176,11 +180,47 @@ export async function generateA4PdfFromElement(
 
 export type SharePdfOutcome = 'shared' | 'downloaded' | 'cancelled' | 'needs_tap';
 
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result ?? '');
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error('無法轉換 PDF 編碼'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function shareOrDownloadPdf(
   file: File,
   blobUrl: string,
   shareTitle: string
 ): Promise<SharePdfOutcome> {
+  // Native Android / iOS Capacitor App: write to Cache and open native OS Share/AirPrint sheet
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const base64Data = await blobToBase64(file);
+      const written = await Filesystem.writeFile({
+        path: file.name,
+        data: base64Data,
+        directory: Directory.Cache,
+      });
+      await Share.share({
+        title: shareTitle,
+        files: [written.uri],
+        dialogTitle: '列印或儲存 A4 PDF',
+      });
+      return 'shared';
+    } catch (err) {
+      if (err instanceof Error && /cancel/i.test(err.message)) {
+        return 'cancelled';
+      }
+      throw err;
+    }
+  }
+
   if (canSharePdfFile(file)) {
     try {
       await navigator.share({
