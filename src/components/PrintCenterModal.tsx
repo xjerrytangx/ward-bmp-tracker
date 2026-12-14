@@ -1,5 +1,15 @@
-import { useState } from 'react';
-import { Printer, Sparkles, Stethoscope, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  Loader2,
+  Printer,
+  Share2,
+  Sparkles,
+  Stethoscope,
+  X,
+} from 'lucide-react';
+import { usePdfPrintExport } from '../hooks/usePdfPrintExport';
 import type { PatientPlan, PrintGridMode, PrintMode, ReportDaysOption } from '../types/bmp';
 import {
   formatDateTimeHK,
@@ -56,7 +66,12 @@ function PrintSvgTrendChart({
   const areaStr = `${padL},${padT + chartH} ${polylineStr} ${padL + (points.length - 1) * stepX},${padT + chartH}`;
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto border border-slate-200 rounded-lg bg-white">
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      className="w-full h-auto border border-slate-200 rounded-lg bg-white"
+    >
       {[0, 0.5, 1].map((ratio) => {
         const y = padT + chartH * (1 - ratio);
         const val = Math.round(maxVal * ratio);
@@ -115,6 +130,18 @@ export function PrintCenterModal({ patient, onClose }: PrintCenterModalProps) {
   const [mode, setMode] = useState<PrintMode>('cue_sheet');
   const [gridMode, setGridMode] = useState<PrintGridMode>('7day');
   const [reportDays, setReportDays] = useState<ReportDaysOption>(7);
+  const printContentRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    iosStandalone,
+    isGenerating,
+    readyPdf,
+    statusHint,
+    errorMsg,
+    clearReadyPdf,
+    generateAndSharePdf,
+    triggerShareReadyPdf,
+  } = usePdfPrintExport();
 
   const stats = getPatientStats(patient);
   const nowStr = formatDateTimeHK();
@@ -138,6 +165,31 @@ export function PrintCenterModal({ patient, onClose }: PrintCenterModalProps) {
   const periodLabel =
     reportDays > 0 ? `過去 ${reportDays} 日 (Last ${reportDays} Days)` : '全部紀錄 (All Time)';
 
+  const safeCode = patient.caseCode.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const pdfFilename =
+    mode === 'cue_sheet'
+      ? `WardBMP_VisualCue_${safeCode}_${gridMode}_${getLocalDateStr(0)}.pdf`
+      : `WardBMP_Report_${safeCode}_${reportDays || 'all'}d_${getLocalDateStr(0)}.pdf`;
+  const pdfShareTitle =
+    mode === 'cue_sheet'
+      ? `病人視覺提示卡 - ${patient.caseCode}`
+      : `醫生巡房報告 - ${patient.caseCode}`;
+
+  const handleModeChange = (nextMode: PrintMode) => {
+    setMode(nextMode);
+    clearReadyPdf();
+  };
+
+  const handleGridModeChange = (nextGrid: PrintGridMode) => {
+    setGridMode(nextGrid);
+    clearReadyPdf();
+  };
+
+  const handleReportDaysChange = (nextDays: ReportDaysOption) => {
+    setReportDays(nextDays);
+    clearReadyPdf();
+  };
+
   return (
     <div
       id="modal-backdrop"
@@ -152,10 +204,10 @@ export function PrintCenterModal({ patient, onClose }: PrintCenterModalProps) {
       >
         {/* Controls Bar (Hidden when printing) */}
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setMode('cue_sheet')}
+              onClick={() => handleModeChange('cue_sheet')}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 ${
                 mode === 'cue_sheet'
                   ? 'bg-indigo-600 text-white shadow-xs'
@@ -167,7 +219,7 @@ export function PrintCenterModal({ patient, onClose }: PrintCenterModalProps) {
             </button>
             <button
               type="button"
-              onClick={() => setMode('doctor_report')}
+              onClick={() => handleModeChange('doctor_report')}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 ${
                 mode === 'doctor_report'
                   ? 'bg-slate-800 text-white shadow-xs'
@@ -178,15 +230,46 @@ export function PrintCenterModal({ patient, onClose }: PrintCenterModalProps) {
               醫生巡房報告 (Doctor Report)
             </button>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Offline A4 PDF Export / iOS Share & AirPrint Button (works in iOS Standalone PWA!) */}
             <button
               type="button"
-              onClick={() => window.print()}
-              className="px-4 py-2 rounded-xl bg-clinical-600 hover:bg-clinical-700 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5"
+              disabled={isGenerating}
+              onClick={() =>
+                void generateAndSharePdf(printContentRef.current, pdfFilename, pdfShareTitle)
+              }
+              className="px-4 py-2 rounded-xl bg-clinical-600 hover:bg-clinical-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5 min-h-[38px]"
             >
-              <Printer className="w-4 h-4" />
-              列印 / 儲存 PDF (A4)
+              {isGenerating ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>正在生成 A4 PDF...</span>
+                </>
+              ) : iosStandalone ? (
+                <>
+                  <Share2 className="w-4 h-4" />
+                  <span>儲存 PDF / AirPrint 列印</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4" />
+                  <span>匯出 / 分享 PDF (A4)</span>
+                </>
+              )}
             </button>
+
+            {/* Browser Native Print (hidden on iOS Standalone PWA where WebKit blocks window.print) */}
+            {!iosStandalone && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold transition flex items-center gap-1.5 min-h-[38px]"
+              >
+                <Printer className="w-4 h-4 text-clinical-600" />
+                <span>直接列印</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onClose}
@@ -198,60 +281,107 @@ export function PrintCenterModal({ patient, onClose }: PrintCenterModalProps) {
         </div>
 
         {/* Sub-Options Bar (Hidden when printing) */}
-        <div className="px-5 py-2.5 bg-slate-100/70 border-b border-slate-200 flex flex-wrap items-center gap-2.5 text-xs no-print">
-          {mode === 'cue_sheet' ? (
-            <>
-              <span className="font-bold text-slate-600">紙本貼紙/打剔格 (Check-off Grid):</span>
-              {(
-                [
-                  { id: 'none', label: '純海報 (無格子)' },
-                  { id: 'shift', label: '今日三更 (AM/PM/Night)' },
-                  { id: '7day', label: '一星期七日 (Mon–Sun)' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setGridMode(opt.id)}
-                  className={`px-2.5 py-1 rounded-lg font-semibold ${
-                    gridMode === opt.id
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-white text-slate-600 border border-slate-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </>
-          ) : (
-            <>
-              <span className="font-bold text-slate-600">報告統計週期 (Report Period):</span>
-              {(
-                [
-                  { id: 7, label: '過去 7 日' },
-                  { id: 14, label: '過去 14 日' },
-                  { id: 0, label: '全部紀錄 (All)' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setReportDays(opt.id)}
-                  className={`px-2.5 py-1 rounded-lg font-semibold ${
-                    reportDays === opt.id
-                      ? 'bg-slate-800 text-white'
-                      : 'bg-white text-slate-600 border border-slate-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </>
+        <div className="px-5 py-2.5 bg-slate-100/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 text-xs no-print">
+          <div className="flex flex-wrap items-center gap-2">
+            {mode === 'cue_sheet' ? (
+              <>
+                <span className="font-bold text-slate-600">紙本貼紙/打剔格 (Check-off Grid):</span>
+                {(
+                  [
+                    { id: 'none', label: '純海報 (無格子)' },
+                    { id: 'shift', label: '今日三更 (AM/PM/Night)' },
+                    { id: '7day', label: '一星期七日 (Mon–Sun)' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleGridModeChange(opt.id)}
+                    className={`px-2.5 py-1 rounded-lg font-semibold ${
+                      gridMode === opt.id
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </>
+            ) : (
+              <>
+                <span className="font-bold text-slate-600">報告統計週期 (Report Period):</span>
+                {(
+                  [
+                    { id: 7, label: '過去 7 日' },
+                    { id: 14, label: '過去 14 日' },
+                    { id: 0, label: '全部紀錄 (All)' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleReportDaysChange(opt.id)}
+                    className={`px-2.5 py-1 rounded-lg font-semibold ${
+                      reportDays === opt.id
+                        ? 'bg-slate-800 text-white'
+                        : 'bg-white text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+          {iosStandalone && (
+            <span className="text-[11px] text-slate-500">
+              iOS 主畫面模式：按「儲存 PDF / AirPrint」於分享選單選「列印」或「儲存到檔案」
+            </span>
           )}
         </div>
 
+        {/* Ready PDF / Status Bar (Zero-latency tap for iOS Share Sheet & Direct Download) */}
+        {(readyPdf || errorMsg) && (
+          <div className="px-5 py-2.5 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
+            {errorMsg ? (
+              <span className="text-rose-700 font-semibold">{errorMsg}</span>
+            ) : (
+              <>
+                <span className="text-emerald-800 font-semibold flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{statusHint || 'A4 PDF 已準備好！'}</span>
+                </span>
+                {readyPdf && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void triggerShareReadyPdf(pdfShareTitle)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      開啟分享 / 列印選單
+                    </button>
+                    <a
+                      href={readyPdf.blobUrl}
+                      download={readyPdf.file.name}
+                      className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold inline-flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      下載 PDF
+                    </a>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
         {/* Live A4 Print Preview Area */}
-        <div id="print-report-content" className="p-6 sm:p-8 overflow-y-auto bg-white flex-1">
+        <div
+          id="print-report-content"
+          ref={printContentRef}
+          className="p-6 sm:p-8 overflow-y-auto bg-white flex-1"
+        >
           {mode === 'cue_sheet' ? (
             <div className="space-y-5 text-slate-900">
               {/* Bedside Header */}
